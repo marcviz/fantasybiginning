@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Fantasy Big Inning</title>
+    <link rel="stylesheet" href="dashboard.css" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="app-header">
+        <div class="brand-lockup">
+          <div class="baseball-mark" aria-hidden="true">
+            <span></span>
+          </div>
+          <div>
+            <p class="eyebrow">PERSONAL PROTOTYPE</p>
+            <h1>Fantasy Big Inning</h1>
+          </div>
+        </div>
+        <button id="monitorButton" class="button button-primary button-compact" type="button">
+          Start
+        </button>
+      </header>
+
+      <section class="status-ribbon" aria-live="polite">
+        <div>
+          <span id="monitorDot" class="status-dot"></span>
+          <strong id="monitorStatus">Monitoring is off</strong>
+        </div>
+        <span id="lastUpdated" class="muted-text">Not synced</span>
+      </section>
+
+      <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+      <section id="rosterPanel" class="panel roster-panel">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">01 · YOUR TEAM</p>
+            <h2>Fantasy roster</h2>
+          </div>
+          <div class="section-heading-actions">
+            <span id="rosterCount" class="count-pill">0</span>
+            <button
+              id="rosterCollapseButton"
+              class="collapse-button"
+              type="button"
+              aria-expanded="true"
+              aria-controls="rosterContent"
+            >Hide</button>
+          </div>
+        </div>
+
+        <div id="rosterContent">
+          <form id="playerSearchForm" class="search-row">
+            <label class="sr-only" for="playerSearch">Search MLB players</label>
+            <input
+              id="playerSearch"
+              name="player"
+              type="search"
+              autocomplete="off"
+              placeholder="Search a player, e.g. Aaron Judge"
+              required
+            />
+            <button class="button button-secondary" type="submit">Find</button>
+          </form>
+
+          <div id="searchResults" class="search-results"></div>
+          <p class="helper-text roster-priority-help">
+            Priority 1 wins when two roster players have the same live status. Use
+            the arrows to reorder your team. Roles come from MLB position data.
+          </p>
+          <div id="rosterList" class="roster-list"></div>
+        </div>
+      </section>
+
+      <section class="panel live-panel">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">02 · LIVE BOARD</p>
+            <h2>Today’s games</h2>
+          </div>
+          <button id="refreshButton" class="icon-button" type="button" title="Refresh now" aria-label="Refresh now">
+            ↻
+          </button>
+        </div>
+
+        <div id="emptyGames" class="empty-state">
+          <div class="empty-diamond" aria-hidden="true"></div>
+          <strong>Add your roster, then start monitoring.</strong>
+          <span>The extension will only poll games involving your players.</span>
+        </div>
+        <div id="gameList" class="game-list"></div>
+      </section>
+
+      <section class="panel">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">03 · PLAYBACK</p>
+            <h2>Single player tab</h2>
+          </div>
+          <button id="refreshTabsButton" class="text-button" type="button">Scan tabs</button>
+        </div>
+
+        <p class="helper-text">
+          Choose one ESPN or MLB.TV tab for all playback. The extension will navigate
+          only this tab, ending the previous stream before loading the next one.
+        </p>
+        <div class="player-tab-card">
+          <div id="playerTabStatus" class="player-tab-status">
+            <span class="player-tab-dot"></span>
+            <span>
+              <strong>No player tab selected</strong>
+              <small>Open ESPN or MLB.TV, then scan tabs.</small>
+            </span>
+          </div>
+          <div class="player-tab-picker">
+            <label class="sr-only" for="playerTabSelect">Designated player tab</label>
+            <select id="playerTabSelect">
+              <option value="">Choose an ESPN/MLB tab…</option>
+            </select>
+            <button id="setPlayerTabButton" class="button button-secondary" type="button">
+              Use tab
+            </button>
+          </div>
+        </div>
+        <p class="route-instruction">
+          To save a game: navigate the player tab to that game, then choose
+          <strong>Save current page</strong> on its game card.
+        </p>
+        <div class="provider-row">
+          <button class="provider-button" data-provider="espn" type="button">
+            <span class="provider-monogram">E</span>
+            ESPN in player tab
+          </button>
+          <button class="provider-button" data-provider="mlb" type="button">
+            <span class="provider-monogram provider-monogram-mlb">M</span>
+            MLB.TV in player tab
+          </button>
+        </div>
+        <div id="tabSummary" class="tab-summary">No ESPN or MLB tabs detected yet.</div>
+      </section>
+
+      <section class="panel">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">04 · ACTIVITY</p>
+            <h2>Switch log</h2>
+          </div>
+          <button id="clearLogButton" class="text-button" type="button">Clear</button>
+        </div>
+        <div id="activityLog" class="activity-log">
+          <p class="helper-text">New fantasy events and tab switches will appear here.</p>
+        </div>
+      </section>
+
+      <section class="panel settings-panel">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">05 · RULES</p>
+            <h2>Switching settings</h2>
+          </div>
+        </div>
+
+        <label class="setting-row">
+          <span>
+            <strong>Automatic switching</strong>
+            <small>Navigate the player tab to the best saved game route.</small>
+          </span>
+          <input id="autoSwitch" class="switch-input" type="checkbox" />
+        </label>
+
+        <label class="setting-row">
+          <span>
+            <strong>Switch when on deck</strong>
+            <small>Arrive early enough to avoid missing the first pitch.</small>
+          </span>
+          <input id="switchOnDeck" class="switch-input" type="checkbox" />
+        </label>
+
+        <label class="setting-row setting-select-row preference-select-row">
+          <span>
+            <strong>Preferred player type</strong>
+            <small>Choose who wins when hitters and pitchers are active at once.</small>
+          </span>
+          <select id="rolePreference">
+            <option value="hitters">Hitters first</option>
+            <option value="pitchers">Pitchers first</option>
+          </select>
+        </label>
+
+        <label class="setting-row">
+          <span>
+            <strong>Show every MLB game</strong>
+            <small>Useful for testing before your players’ games begin.</small>
+          </span>
+          <input id="showAllGames" class="switch-input" type="checkbox" />
+        </label>
+
+        <label class="setting-row setting-select-row">
+          <span>
+            <strong>Minimum time on a game</strong>
+            <small>A hitter at bat can still override a fantasy pitcher.</small>
+          </span>
+          <select id="minimumDwell">
+            <option value="5">5 sec</option>
+            <option value="10">10 sec</option>
+            <option value="15">15 sec</option>
+            <option value="20">20 sec</option>
+          </select>
+        </label>
+      </section>
+
+      <footer>
+        <span>Uses MLB live game data</span>
+        <span>·</span>
+        <span>Authorized streams only</span>
+      </footer>
+    </main>
+
+    <script type="module" src="dashboard.js"></script>
+  </body>
+</html>

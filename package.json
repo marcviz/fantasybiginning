@@ -1,0 +1,10 @@
+{
+  "name": "fantasy-big-inning-personal-prototype",
+  "version": "0.3.3",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "validate": "node scripts/validate.mjs && node --test"
+  }
+}

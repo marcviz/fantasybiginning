@@ -126,10 +126,7 @@ function roleLabel(role) {
   return "Choose role";
 }
 
-async function refreshMissingRosterMetadata() {
-  const playersToRefresh = state.roster.filter(
-    (player) => player.id && !roleFromMlbPosition(player)
-  );
+async function applyRosterMetadataRefresh(playersToRefresh) {
   if (!playersToRefresh.length) return false;
 
   const results = await Promise.allSettled(
@@ -142,20 +139,45 @@ async function refreshMissingRosterMetadata() {
     const target = playersToRefresh[index];
     const refreshed = result.value;
     const detectedRole = roleFromMlbPosition(refreshed);
+    const refreshedTeamId = refreshed.teamId ? Number(refreshed.teamId) : target.teamId;
+
+    if (
+      refreshedTeamId !== target.teamId ||
+      (refreshed.position && refreshed.position !== target.position) ||
+      (refreshed.fullName && refreshed.fullName !== target.fullName)
+    ) {
+      changed = true;
+    }
 
     target.fullName = refreshed.fullName || target.fullName;
     target.position = refreshed.position || target.position;
     target.positionType = refreshed.positionType || target.positionType;
-    target.teamId = refreshed.teamId || target.teamId;
+    target.teamId = refreshedTeamId;
     target.teamName = refreshed.teamName || target.teamName;
     if (detectedRole) {
       target.role = detectedRole;
       target.roleSource = "mlb";
     }
-    changed = true;
   });
 
   return changed;
+}
+
+async function refreshMissingRosterMetadata() {
+  return applyRosterMetadataRefresh(
+    state.roster.filter((player) => player.id && !roleFromMlbPosition(player))
+  );
+}
+
+async function refreshAllRosterMetadata() {
+  // Unlike refreshMissingRosterMetadata (which only re-fetches players whose
+  // role can't currently be resolved), this refreshes every roster player's
+  // position AND team from MLB. Without it, a player's cached teamId never
+  // updates after a trade, so filterRelevantGames silently stops finding
+  // their new team's games — the extension looks like it "just stopped
+  // working" for that player. Called at most once per day (see
+  // loadStoredState) since it's one MLB request per roster player.
+  return applyRosterMetadataRefresh(state.roster.filter((player) => player.id));
 }
 
 function isSupportedPlaybackUrl(rawUrl) {
@@ -245,7 +267,8 @@ async function loadStoredState() {
       "settingsSchemaVersion",
       "gameRoutes",
       "playerTab",
-      "playbackDate"
+      "playbackDate",
+      "rosterMetadataRefreshedDate"
     ]),
     chrome.storage.session.get(["gameRoutes", "playerTab"])
   ]);
@@ -269,16 +292,27 @@ async function loadStoredState() {
   } else {
     state.settings.rosterCollapsed = Boolean(state.settings.rosterCollapsed);
   }
-  const rosterMetadataRefreshed = await refreshMissingRosterMetadata();
+  // Catching a mid-season trade only requires checking once a day — refetch
+  // every roster player's full metadata (position + team) the first time the
+  // panel opens on a given date, and fall back to the narrower "unresolved
+  // role only" refresh on later opens the same day so we're not re-hitting
+  // the MLB people endpoint for the whole roster every time the panel opens.
+  const today = formatLocalDate();
+  const rosterMetadataStale = local.rosterMetadataRefreshedDate !== today;
+  const rosterMetadataRefreshed = rosterMetadataStale
+    ? await refreshAllRosterMetadata()
+    : await refreshMissingRosterMetadata();
   if (
     settingsSchemaVersion < 4 ||
     !hasValidRolePreference ||
-    rosterMetadataRefreshed
+    rosterMetadataRefreshed ||
+    rosterMetadataStale
   ) {
     await chrome.storage.local.set({
       roster: state.roster,
       settings: state.settings,
-      settingsSchemaVersion: 4
+      settingsSchemaVersion: 4,
+      rosterMetadataRefreshedDate: today
     });
   }
   state.activity = Array.isArray(local.activity) ? local.activity.slice(0, 30) : [];

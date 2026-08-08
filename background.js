@@ -91,6 +91,14 @@ async function waitForTabLoad(tabId, timeoutMs = 1800) {
   });
 }
 
+function unmuteWhenReady(tabId) {
+  // Fire-and-forget: don't make callers wait on the full page load just to
+  // turn the audio back on. chrome.tabs.onUpdated tells us as soon as the
+  // new page reaches "complete"; waitForTabLoad's own timeout covers pages
+  // that never fire that event.
+  waitForTabLoad(tabId).then(() => chrome.tabs.update(tabId, { muted: false }).catch(() => {}));
+}
+
 async function navigatePlayerTab(tabId, targetUrl) {
   if (!isSupportedDestination(targetUrl)) {
     throw new Error("Only saved ESPN or MLB.TV pages can be used as game routes.");
@@ -102,18 +110,19 @@ async function navigatePlayerTab(tabId, targetUrl) {
   if (tab.url === targetUrl) {
     updatedTab = await chrome.tabs.update(tabId, { active: true, muted: false });
   } else {
-    const parked = waitForTabLoad(tabId, 800);
-    await chrome.tabs.update(tabId, {
-      url: "about:blank",
-      active: true,
-      muted: true
-    });
-    await parked;
+    // Navigate straight to the new game page. chrome.tabs.update({ url })
+    // already tears down the previous page (and its audio) the moment the
+    // new navigation starts, so there is no need to park on about:blank
+    // first — that used to cost a second full navigation, and its own wait,
+    // on every single switch. Muting on this same call still prevents any
+    // overlap with the outgoing stream; unmuteWhenReady() turns audio back
+    // on once the new page is ready, without delaying the switch itself.
     updatedTab = await chrome.tabs.update(tabId, {
       url: targetUrl,
       active: true,
-      muted: false
+      muted: true
     });
+    unmuteWhenReady(tabId);
   }
 
   return {

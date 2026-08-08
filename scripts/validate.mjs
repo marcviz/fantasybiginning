@@ -34,7 +34,7 @@ if (!manifest.host_permissions?.includes("https://statsapi.mlb.com/*")) {
   throw new Error("The MLB Stats API host permission is missing.");
 }
 
-if (!background.includes("NAVIGATE_PLAYER_TAB") || !background.includes('url: "about:blank"')) {
+if (!background.includes("NAVIGATE_PLAYER_TAB") || !background.includes("unmuteWhenReady")) {
   throw new Error("The single-player navigation controller is missing.");
 }
 

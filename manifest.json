@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Fantasy Big Inning — Personal Prototype",
   "short_name": "Fantasy Big Inning",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "description": "Tracks fantasy baseball players with MLB live data and navigates one authorized playback tab to the right game.",
   "minimum_chrome_version": "114",
   "permissions": [

@@ -269,6 +269,46 @@ test("a 20-point priority jump overrides the minimum dwell time", () => {
   );
 });
 
+test("a mid-game gap with no active fantasy event still respects the dwell time", () => {
+  // Regression test: shouldSwitch used to treat a null currentEvent (e.g.
+  // the brief gap between two of your hitters' at-bats) as automatic
+  // permission to switch, bypassing the dwell timer entirely and causing
+  // the player tab to bounce between games.
+  assert.equal(
+    shouldSwitch({
+      currentEvent: null,
+      nextEvent: { gamePk: 2, priority: 100 },
+      lastSwitchedAt: 95000,
+      now: 100000,
+      minimumDwellMs: 10000
+    }),
+    false
+  );
+  assert.equal(
+    shouldSwitch({
+      currentEvent: null,
+      nextEvent: { gamePk: 2, priority: 100 },
+      lastSwitchedAt: 89000,
+      now: 100000,
+      minimumDwellMs: 10000
+    }),
+    true
+  );
+});
+
+test("the very first switch of a session is not held up by the dwell timer", () => {
+  assert.equal(
+    shouldSwitch({
+      currentEvent: null,
+      nextEvent: { gamePk: 2, priority: 100 },
+      lastSwitchedAt: 0,
+      now: 100000,
+      minimumDwellMs: 10000
+    }),
+    true
+  );
+});
+
 test("equal-priority events respect the minimum dwell time", () => {
   const currentEvent = { gamePk: 1, priority: 100 };
   const nextEvent = { gamePk: 2, priority: 100 };

@@ -1,9 +1,22 @@
 # Fantasy Big Inning — Single-Stream Personal Prototype
 
 Fantasy Big Inning is a local Chrome/Edge extension that watches MLB live game
-data for players on a manually entered fantasy roster. Version 0.3.3 navigates one
+data for players on a manually entered fantasy roster. Version 0.3.4 navigates one
 designated ESPN or MLB.TV player tab to the appropriate game instead of keeping
 multiple streams playing concurrently.
+
+## What's new in 0.3.4
+
+- **Faster switching.** The player tab now navigates straight to the next
+  saved game page instead of parking on a blank page first. That interim
+  hop used to add a second full navigation to every switch.
+- **Fewer erratic switches.** The minimum dwell time is now respected even
+  during the brief gap between two of your hitters' at-bats, which
+  previously could bypass it and bounce the tab between games.
+- **Trades no longer go stale.** Roster players' team assignment now
+  refreshes from MLB once a day, not just when their role is unresolved, so
+  a mid-season trade doesn't silently stop the extension from finding that
+  player's games.
 
 This prototype does **not** capture, embed, decrypt, or rebroadcast video. You
 remain signed into the official ESPN/MLB player, and all playback stays within

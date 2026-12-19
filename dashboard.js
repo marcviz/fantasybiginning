@@ -1,4 +1,5 @@
 import {
+  buildMlbTvUrl,
   formatLocalDate,
   getGameTeams,
   getLiveFeed,
@@ -23,8 +24,14 @@ const DEFAULT_SETTINGS = {
   rosterCollapsed: false,
   showAllGames: false,
   minimumDwellSeconds: 10,
+  lingerSeconds: 30,
+  autoMlbRoutes: true,
   pollSeconds: 4
 };
+
+// Saved game pages are kept long enough to cover a late game that runs past
+// midnight, then dropped because live-game addresses are temporary.
+const ROUTE_MAX_AGE_MS = 36 * 60 * 60 * 1000;
 
 const extensionAvailable = Boolean(globalThis.chrome?.runtime?.id);
 if (
@@ -55,6 +62,7 @@ const state = {
   scheduleTimer: null,
   lastUpdatedAt: null,
   lastSwitchedAt: 0,
+  lastCurrentEventAt: 0,
   currentGamePk: null,
   currentSwitchEvent: null,
   toastTimer: null
@@ -91,7 +99,9 @@ function cacheElements() {
     "switchOnDeck",
     "rolePreference",
     "showAllGames",
-    "minimumDwell"
+    "minimumDwell",
+    "lingerSeconds",
+    "autoMlbRoutes"
   ]) {
     elements[id] = document.getElementById(id);
   }
@@ -104,6 +114,17 @@ function escapeHtml(value) {
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#039;");
+}
+
+// Replaces an element's markup only when it changed, and never while the user
+// has a dropdown inside it focused (an open dropdown would otherwise snap back
+// on every live refresh).
+function setHtml(element, html) {
+  if (element.__renderedHtml === html) return;
+  const active = document.activeElement;
+  if (active && active.tagName === "SELECT" && element.contains(active)) return;
+  element.innerHTML = html;
+  element.__renderedHtml = html;
 }
 
 const TRACKABLE_ROLES = new Set(["hitter", "pitcher", "both"]);
@@ -242,18 +263,40 @@ async function savePlaybackState() {
   });
 }
 
-function normalizeStoredRoutes(value) {
+function normalizeStoredRoutes(value, legacySavedAt = 0, now = Date.now()) {
   const routes = {};
   for (const [gamePk, route] of Object.entries(value || {})) {
-    if (isSupportedPlaybackUrl(route?.url)) {
-      routes[gamePk] = {
-        url: route.url,
-        title: route.title || "Saved ESPN/MLB game page",
-        provider: route.provider || (route.url.includes("espn.com") ? "espn" : "mlb")
-      };
-    }
+    if (!isSupportedPlaybackUrl(route?.url)) continue;
+    const savedAt = Number(route.savedAt) || legacySavedAt;
+    if (!savedAt || now - savedAt > ROUTE_MAX_AGE_MS) continue;
+    routes[gamePk] = {
+      url: route.url,
+      title: route.title || "Saved ESPN/MLB game page",
+      provider: route.provider || (route.url.includes("espn.com") ? "espn" : "mlb"),
+      savedAt
+    };
   }
   return routes;
+}
+
+function isMlbPlayerTab() {
+  try {
+    return /(^|\.)mlb\.com$/i.test(new URL(state.playerTab?.url || "").hostname);
+  } catch {
+    return false;
+  }
+}
+
+// A saved page always wins. Without one, an MLB.TV player tab can go straight
+// to the game's MLB.TV page, built from the game ID.
+function routeFor(gamePk) {
+  const saved = state.routes[String(gamePk)];
+  if (saved) return saved;
+  if (!state.settings.autoMlbRoutes || !isMlbPlayerTab()) return null;
+  const url = buildMlbTvUrl(gamePk);
+  return url
+    ? { url, title: `MLB.TV game ${gamePk}`, provider: "mlb", auto: true }
+    : null;
 }
 
 async function loadStoredState() {
@@ -316,12 +359,16 @@ async function loadStoredState() {
     });
   }
   state.activity = Array.isArray(local.activity) ? local.activity.slice(0, 30) : [];
-  const routesForToday =
-    local.playbackDate === formatLocalDate()
-      ? local.gameRoutes
-      : session.gameRoutes;
+  // Routes saved before version 0.4 have no timestamp; treat them as saved at
+  // the start of their stored date.
+  const legacySavedAt = local.playbackDate
+    ? new Date(`${local.playbackDate}T00:00:00`).getTime() || 0
+    : 0;
   const storedPlayerTab = local.playerTab || session.playerTab;
-  state.routes = normalizeStoredRoutes(routesForToday);
+  state.routes = normalizeStoredRoutes(
+    { ...(session.gameRoutes || {}), ...(local.gameRoutes || {}) },
+    legacySavedAt
+  );
   state.playerTab = Number.isInteger(storedPlayerTab?.tabId)
     ? {
         tabId: storedPlayerTab.tabId,
@@ -390,6 +437,26 @@ function setupEventListeners() {
       showToast(
         `${state.roster[targetIndex].fullName} is now roster priority ${targetIndex + 1}.`
       );
+      return;
+    }
+
+    const toggleButton = event.target.closest("[data-toggle-player]");
+    if (toggleButton) {
+      const player = state.roster.find(
+        (candidate) => Number(candidate.id) === Number(toggleButton.dataset.togglePlayer)
+      );
+      if (!player) return;
+      player.enabled = player.enabled === false;
+      await saveLocal();
+      applyRelevantGames();
+      evaluateEvents();
+      renderAll();
+      showToast(
+        player.enabled
+          ? `${player.fullName} is active and will be tracked.`
+          : `${player.fullName} is on the bench and won't trigger switches.`
+      );
+      if (state.monitoring) await syncOnce(false);
       return;
     }
 
@@ -528,6 +595,18 @@ function setupEventListeners() {
     state.settings.minimumDwellSeconds = Number(elements.minimumDwell.value);
     await saveLocal();
   });
+
+  elements.lingerSeconds.addEventListener("change", async () => {
+    state.settings.lingerSeconds = Number(elements.lingerSeconds.value);
+    await saveLocal();
+  });
+
+  elements.autoMlbRoutes.addEventListener("change", async () => {
+    state.settings.autoMlbRoutes = elements.autoMlbRoutes.checked;
+    await saveLocal();
+    evaluateEvents();
+    renderAll();
+  });
 }
 
 async function handlePlayerSearch(event) {
@@ -663,18 +742,27 @@ function renderRoleControl(player) {
 }
 
 function renderRoster() {
-  elements.rosterCount.textContent = String(state.roster.length);
+  const activeCount = state.roster.filter((player) => player.enabled !== false).length;
+  elements.rosterCount.textContent =
+    activeCount === state.roster.length
+      ? String(state.roster.length)
+      : `${activeCount}/${state.roster.length}`;
+  elements.rosterCount.title = `${activeCount} active, ${
+    state.roster.length - activeCount
+  } on the bench`;
 
   if (!state.roster.length) {
-    elements.rosterList.innerHTML =
-      '<p class="helper-text">No players added yet. Start with the players in today’s active fantasy lineup.</p>';
+    setHtml(
+      elements.rosterList,
+      '<p class="helper-text">No players added yet. Start with the players in today’s active fantasy lineup.</p>'
+    );
     return;
   }
 
-  elements.rosterList.innerHTML = state.roster
+  setHtml(elements.rosterList, state.roster
     .map(
       (player, index) => `
-        <div class="roster-player">
+        <div class="roster-player ${player.enabled === false ? "is-benched" : ""}">
           <div class="roster-player-main">
             <span class="roster-rank" aria-label="Roster priority ${index + 1}">${
               index + 1
@@ -709,6 +797,17 @@ function renderRoster() {
             </div>
             ${renderRoleControl(player)}
             <button
+              class="bench-button ${player.enabled === false ? "is-benched" : ""}"
+              type="button"
+              title="${
+                player.enabled === false
+                  ? `Move ${escapeHtml(player.fullName)} back to active`
+                  : `Move ${escapeHtml(player.fullName)} to the bench`
+              }"
+              aria-pressed="${player.enabled === false ? "false" : "true"}"
+              data-toggle-player="${player.id}"
+            >${player.enabled === false ? "Bench" : "Active"}</button>
+            <button
               class="remove-button"
               type="button"
               title="Remove ${escapeHtml(player.fullName)}"
@@ -719,7 +818,7 @@ function renderRoster() {
         </div>
       `
     )
-    .join("");
+    .join(""));
 }
 
 function applyRelevantGames() {
@@ -739,10 +838,19 @@ function applyRelevantGames() {
 }
 
 async function refreshSchedule() {
-  const date = formatLocalDate();
-  state.allGames = await getSchedule(date);
-  state.scheduleDate = date;
+  const now = new Date();
+  state.allGames = await getSchedule(now);
+  state.scheduleDate = formatLocalDate(now);
   applyRelevantGames();
+}
+
+async function refreshScheduleInBackground() {
+  try {
+    await refreshSchedule();
+    renderAll();
+  } catch (error) {
+    console.warn("Scheduled MLB schedule refresh failed.", error);
+  }
 }
 
 function isLiveGame(game) {
@@ -750,7 +858,7 @@ function isLiveGame(game) {
   const detailedState = game?.status?.detailedState || "";
   return (
     abstractState === "Live" ||
-    /in progress|warmup|delayed|manager challenge|review/i.test(detailedState)
+    /in progress|warmup|manager challenge|review/i.test(detailedState)
   );
 }
 
@@ -866,7 +974,7 @@ async function startMonitoring() {
     pollLiveGames,
     Math.max(3, Number(state.settings.pollSeconds)) * 1000
   );
-  state.scheduleTimer = setInterval(refreshSchedule, 60000);
+  state.scheduleTimer = setInterval(refreshScheduleInBackground, 60000);
   return true;
 }
 
@@ -921,7 +1029,7 @@ function evaluateEvents() {
 
   if (!state.settings.autoSwitch || !state.monitoring || !bestEvent) return;
 
-  const route = state.routes[String(bestEvent.gamePk)];
+  const route = routeFor(bestEvent.gamePk);
   if (!state.playerTab) {
     if (!state.currentSwitchEvent || state.currentSwitchEvent.key !== bestEvent.key) {
       showToast(
@@ -947,13 +1055,17 @@ function evaluateEvents() {
       event.switchEligible && Number(event.gamePk) === Number(state.currentGamePk)
   );
   const currentEvent = selectBestSwitchEvent(currentGameEvents);
+  if (currentEvent) state.lastCurrentEventAt = Date.now();
 
   if (
     shouldSwitch({
       currentEvent,
       nextEvent: bestEvent,
       lastSwitchedAt: state.lastSwitchedAt,
-      minimumDwellMs: state.settings.minimumDwellSeconds * 1000
+      minimumDwellMs: state.settings.minimumDwellSeconds * 1000,
+      currentGamePk: state.currentGamePk,
+      lastCurrentEventAt: state.lastCurrentEventAt,
+      lingerMs: Number(state.settings.lingerSeconds || 0) * 1000
     })
   ) {
     focusGame(bestEvent.gamePk, bestEvent, false);
@@ -977,7 +1089,7 @@ async function updateBadge(event) {
 
 async function focusGame(gamePk, event = null, manual = false) {
   if (state.focusInProgress) return;
-  const route = state.routes[String(gamePk)];
+  const route = routeFor(gamePk);
 
   if (!state.playerTab) {
     showToast("Choose one ESPN or MLB.TV player tab first.", true);
@@ -1008,6 +1120,8 @@ async function focusGame(gamePk, event = null, manual = false) {
         key: `${gamePk}:manual`
       });
     state.lastSwitchedAt = Date.now();
+    state.lastCurrentEventAt = state.lastSwitchedAt;
+    if (response.tab?.url) state.playerTab.url = response.tab.url;
     logActivity(
       manual
         ? `Manual test navigated the player tab to “${route.title}”.`
@@ -1015,14 +1129,21 @@ async function focusGame(gamePk, event = null, manual = false) {
     );
     renderAll();
   } catch (error) {
-    state.playerTab = null;
-    await savePlaybackState();
-    showToast(
-      `${
-        error instanceof Error ? error.message : "The player tab is no longer available."
-      } Select the player tab again.`,
-      true
-    );
+    // Only forget the player tab when it is really gone; a one-off navigation
+    // error should not undo the setup.
+    const check = await sendMessage({
+      type: "GET_VIDEO_TAB",
+      tabId: state.playerTab.tabId
+    }).catch(() => null);
+    const message =
+      error instanceof Error ? error.message : "Could not navigate the player tab.";
+    if (check?.ok) {
+      showToast(`${message} Will try again on the next update.`, true);
+    } else {
+      state.playerTab = null;
+      await savePlaybackState();
+      showToast(`${message} Select the player tab again.`, true);
+    }
     renderAll();
   } finally {
     state.focusInProgress = false;
@@ -1114,7 +1235,8 @@ async function captureCurrentRoute(gamePk) {
   state.routes[String(gamePk)] = {
     url: response.tab.url,
     title: response.tab.title,
-    provider: response.tab.url.includes("espn.com") ? "espn" : "mlb"
+    provider: response.tab.url.includes("espn.com") ? "espn" : "mlb",
+    savedAt: Date.now()
   };
   await savePlaybackState();
   renderAll();
@@ -1176,18 +1298,18 @@ function renderGames() {
     elements.emptyGames.querySelector("span").textContent = state.settings.showAllGames
       ? "Refresh to load today’s full MLB schedule."
       : "Enable “Show every MLB game” in settings for a test view.";
-    elements.gameList.innerHTML = "";
+    setHtml(elements.gameList, "");
     return;
   }
 
-  elements.gameList.innerHTML = games
+  setHtml(elements.gameList, games
     .map((game) => {
       const gamePk = Number(game.gamePk);
       const teams = getGameTeams(game);
       const feed = state.liveByGame.get(gamePk);
       const context = feed ? getLiveContext(feed) : null;
       const events = state.eventsByGame.get(gamePk) || [];
-      const route = state.routes[String(gamePk)];
+      const route = routeFor(gamePk);
       const awayScore = context?.awayRuns ?? game.teams?.away?.score;
       const homeScore = context?.homeRuns ?? game.teams?.home?.score;
       const isSelected = Number(state.currentGamePk) === gamePk;
@@ -1274,12 +1396,14 @@ function renderGames() {
           <div class="game-route-row">
             <div class="route-status ${route ? "is-saved" : ""}">
               <span>${
-                route
-                  ? `✓ ${escapeHtml(route.provider.toUpperCase())} route saved`
-                  : "No game page saved"
+                route?.auto
+                  ? "✓ MLB.TV page (automatic)"
+                  : route
+                    ? `✓ ${escapeHtml(route.provider.toUpperCase())} route saved`
+                    : "No game page saved"
               }</span>
               ${
-                route
+                route && !route.auto
                   ? `<button
                       class="clear-route-button"
                       type="button"
@@ -1294,7 +1418,7 @@ function renderGames() {
               type="button"
               data-capture-route="${gamePk}"
               ${!state.playerTab ? "disabled" : ""}
-            >${route ? "Replace page" : "Save current page"}</button>
+            >${route && !route.auto ? "Replace page" : "Save current page"}</button>
             <button
               class="focus-button"
               type="button"
@@ -1305,7 +1429,7 @@ function renderGames() {
         </article>
       `;
     })
-    .join("");
+    .join(""));
 }
 
 function logActivity(message) {
@@ -1321,12 +1445,14 @@ function logActivity(message) {
 
 function renderActivity() {
   if (!state.activity.length) {
-    elements.activityLog.innerHTML =
-      '<p class="helper-text">New fantasy events and tab switches will appear here.</p>';
+    setHtml(
+      elements.activityLog,
+      '<p class="helper-text">New fantasy events and tab switches will appear here.</p>'
+    );
     return;
   }
 
-  elements.activityLog.innerHTML = state.activity
+  setHtml(elements.activityLog, state.activity
     .slice(0, 12)
     .map(
       (item) => `
@@ -1336,7 +1462,7 @@ function renderActivity() {
         </div>
       `
     )
-    .join("");
+    .join(""));
 }
 
 function renderPlayerTab() {
@@ -1350,7 +1476,7 @@ function renderPlayerTab() {
       `
     )
   ];
-  elements.playerTabSelect.innerHTML = options.join("");
+  setHtml(elements.playerTabSelect, options.join(""));
   elements.setPlayerTabButton.disabled = !state.videoTabs.length;
   elements.playerTabStatus.classList.toggle("is-ready", Boolean(state.playerTab));
 
@@ -1377,13 +1503,23 @@ function renderTabSummary() {
   }
 }
 
+function setSelectValue(select, value) {
+  // Leave a dropdown alone while the user has it open.
+  if (document.activeElement === select) return;
+  select.value = value;
+}
+
 function renderSettings() {
   elements.autoSwitch.checked = Boolean(state.settings.autoSwitch);
   elements.switchOnDeck.checked = Boolean(state.settings.switchOnDeck);
-  elements.rolePreference.value =
-    state.settings.rolePreference === "pitchers" ? "pitchers" : "hitters";
+  setSelectValue(
+    elements.rolePreference,
+    state.settings.rolePreference === "pitchers" ? "pitchers" : "hitters"
+  );
   elements.showAllGames.checked = Boolean(state.settings.showAllGames);
-  elements.minimumDwell.value = String(state.settings.minimumDwellSeconds);
+  elements.autoMlbRoutes.checked = Boolean(state.settings.autoMlbRoutes);
+  setSelectValue(elements.minimumDwell, String(state.settings.minimumDwellSeconds));
+  setSelectValue(elements.lingerSeconds, String(state.settings.lingerSeconds));
 }
 
 function renderRosterPanel() {

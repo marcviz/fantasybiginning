@@ -503,6 +503,28 @@ input[type="search"]::placeholder {
   cursor: pointer;
 }
 
+.bench-button {
+  min-width: 56px;
+  padding: 6px 8px;
+  border: 1px solid rgba(94, 231, 183, 0.25);
+  border-radius: 9px;
+  color: var(--grass-bright);
+  background: transparent;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.bench-button.is-benched {
+  border-color: var(--line);
+  color: var(--muted);
+}
+
+.roster-player.is-benched .roster-player-info,
+.roster-player.is-benched .roster-rank {
+  opacity: 0.45;
+}
+
 .remove-button {
   width: 30px;
   height: 30px;
@@ -1028,6 +1050,7 @@ input[type="search"]::placeholder {
 }
 
 .setting-select-row select {
+  flex: 0 0 auto;
   width: 78px;
   padding: 6px;
   font-size: 11px;
@@ -1088,8 +1111,14 @@ footer {
     grid-column: 1 / -1;
   }
 
+}
+
+/* The roster row's controls (order, role, active/bench, remove) need more
+   room than a typical side panel gives them on one line, so stack them under
+   the player's name below this width. */
+@media (max-width: 480px) {
   .roster-player {
-    align-items: flex-start;
+    align-items: stretch;
     flex-direction: column;
   }
 
@@ -1101,10 +1130,7 @@ footer {
     width: 100%;
   }
 
-  .roster-controls select {
-    flex: 1;
-  }
-
+  .roster-controls .role-badge,
   .roster-controls .manual-role-select {
     flex: 1;
   }

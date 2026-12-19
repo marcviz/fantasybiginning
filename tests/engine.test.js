@@ -360,3 +360,56 @@ test("relevant games are selected from player team IDs", () => {
   );
   assert.equal(filterRelevantGames(games, roster, true).length, 2);
 });
+
+test("leaving a game waits for the linger window after its event ends", () => {
+  const nextEvent = { gamePk: 2, priority: 110 };
+  const base = {
+    currentEvent: null,
+    nextEvent,
+    now: 100000,
+    lastSwitchedAt: 50000,
+    minimumDwellMs: 10000,
+    currentGamePk: 1,
+    lingerMs: 30000
+  };
+
+  assert.equal(shouldSwitch({ ...base, lastCurrentEventAt: 80000 }), false);
+  assert.equal(shouldSwitch({ ...base, lastCurrentEventAt: 70000 }), true);
+});
+
+test("linger never shortens the minimum dwell time", () => {
+  assert.equal(
+    shouldSwitch({
+      currentEvent: null,
+      nextEvent: { gamePk: 2, priority: 110 },
+      now: 100000,
+      lastSwitchedAt: 95000,
+      minimumDwellMs: 10000,
+      currentGamePk: 1,
+      lastCurrentEventAt: 0,
+      lingerMs: 0
+    }),
+    false
+  );
+});
+
+test("no switch is made when the best event is already on screen", () => {
+  assert.equal(
+    shouldSwitch({
+      currentEvent: null,
+      nextEvent: { gamePk: 1, priority: 110 },
+      now: 100000,
+      lastSwitchedAt: 10000,
+      currentGamePk: 1
+    }),
+    false
+  );
+});
+
+test("benched players do not create events or pull in their games", () => {
+  const roster = [
+    { id: 10, fullName: "Benched Hitter", role: "hitter", enabled: false, teamId: 1 }
+  ];
+  assert.deepEqual(buildFantasyEvents({ feed: makeFeed(), roster, game }), []);
+  assert.deepEqual(filterRelevantGames([game], roster), []);
+});

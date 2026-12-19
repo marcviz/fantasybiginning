@@ -2,9 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  buildMlbTvUrl,
   getPlayerById,
+  getSchedule,
   roleFromMlbPosition,
-  searchPlayers
+  searchPlayers,
+  selectScheduleGames
 } from "../lib/mlb.js";
 
 test("MLB position data assigns clear roles and leaves unknown positions open", () => {
@@ -110,4 +113,55 @@ test("player search excludes players assigned to minor-league teams", async () =
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("a late game from yesterday stays on the board after midnight", () => {
+  const games = selectScheduleGames(
+    [
+      {
+        date: "2026-07-03",
+        games: [
+          { gamePk: 1, status: { abstractGameState: "Final" } },
+          { gamePk: 2, status: { abstractGameState: "Live" } },
+          { gamePk: 3, status: { abstractGameState: "Preview" } }
+        ]
+      },
+      {
+        date: "2026-07-04",
+        games: [
+          { gamePk: 4, status: { abstractGameState: "Preview" } },
+          { gamePk: 5, status: { abstractGameState: "Final" } }
+        ]
+      }
+    ],
+    "2026-07-04"
+  );
+  assert.deepEqual(
+    games.map((game) => game.gamePk),
+    [2, 4, 5]
+  );
+});
+
+test("the schedule request covers yesterday and today", async () => {
+  const originalFetch = globalThis.fetch;
+  let requested;
+  globalThis.fetch = async (input) => {
+    requested = new URL(input);
+    return { ok: true, json: async () => ({ dates: [] }) };
+  };
+
+  try {
+    await getSchedule(new Date(2026, 6, 4, 0, 30));
+    assert.equal(requested.searchParams.get("startDate"), "2026-07-03");
+    assert.equal(requested.searchParams.get("endDate"), "2026-07-04");
+    assert.equal(requested.searchParams.has("date"), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("MLB.TV game pages are built from the game ID", () => {
+  assert.equal(buildMlbTvUrl(746123), "https://www.mlb.com/tv/g746123");
+  assert.equal(buildMlbTvUrl("746123"), "https://www.mlb.com/tv/g746123");
+  assert.equal(buildMlbTvUrl("abc"), null);
 });

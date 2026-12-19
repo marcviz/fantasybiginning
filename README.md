@@ -1,9 +1,30 @@
 # Fantasy Big Inning — Single-Stream Personal Prototype
 
 Fantasy Big Inning is a local Chrome/Edge extension that watches MLB live game
-data for players on a manually entered fantasy roster. Version 0.3.4 navigates one
+data for players on a manually entered fantasy roster. Version 0.4.0 navigates one
 designated ESPN or MLB.TV player tab to the appropriate game instead of keeping
 multiple streams playing concurrently.
+
+## What's new in 0.4.0
+
+- **MLB.TV games need no setup.** When the player tab is on MLB.TV, games
+  without a saved page open straight from MLB's game ID
+  (`https://www.mlb.com/tv/g<gameId>`). Turn this off with **Automatic MLB.TV
+  game pages** in settings. A saved page always wins.
+- **See the end of the play.** The video runs 10 to 45 seconds behind MLB's
+  data. **Stay after a play ends** (default 30 seconds) keeps the tab on a
+  game after its fantasy event ends in the data, so the outcome is on screen
+  before switching away.
+- **Late games survive midnight.** The live board now also includes
+  yesterday's games that are still in progress, and saved game pages are
+  kept for 36 hours instead of being dropped when the date changes.
+- **Dropdowns no longer snap back.** The panel only redraws what changed on
+  each 4-second refresh, and never while a dropdown is open.
+- **Active / Bench per player.** Bench a player to stop them triggering
+  switches without removing them from the roster.
+- **Steadier tab handling.** A one-off navigation error no longer forgets the
+  player tab, games in "Delayed Start" are not polled as live, and a failed
+  background schedule refresh is retried quietly.
 
 ## What's new in 0.3.4
 
@@ -47,20 +68,24 @@ For Edge, use `edge://extensions` and follow the same steps.
    When MLB does not provide a clear position, the **Choose role** selector
    opens directly to the available roles. Older roster entries with missing
    position fields are refreshed from MLB automatically by player ID.
-3. Use **Hide** in the Fantasy roster heading after setup to move the live board
+3. Use **Active** / **Bench** on each roster row to match today's fantasy
+   lineup. Benched players stay on the roster but don't trigger switches.
+4. Use **Hide** in the Fantasy roster heading after setup to move the live board
    higher in the side panel. **Show** reopens the roster, and this preference is
    retained when the panel is reopened.
-4. Select **ESPN in player tab** or **MLB.TV in player tab**.
-5. Sign in and begin one game normally so the site has received the required
+5. Select **ESPN in player tab** or **MLB.TV in player tab**.
+6. Sign in and begin one game normally so the site has received the required
    user interaction for media playback.
-6. In the side panel, click **Scan tabs**.
-7. Choose the ESPN/MLB tab and select **Use tab**.
-8. Close any other tabs that are actively playing MLB.TV streams.
+7. In the side panel, click **Scan tabs**.
+8. Choose the ESPN/MLB tab and select **Use tab**.
+9. Close any other tabs that are actively playing MLB.TV streams.
 
 ## Save each game route
 
 Routes tell the extension which address the single player tab should load for
-each game.
+each game. With an MLB.TV player tab, games show **MLB.TV page (automatic)**
+and need no saving; use **Save current page** only if the automatic page is
+wrong for a game. ESPN games still need a saved page.
 
 1. In the player tab, navigate to one relevant game.
 2. In that game’s side-panel card, choose **Save current page**.
@@ -71,9 +96,9 @@ each game.
 6. Enable **Automatic switching** after the tests work. This now starts live
    monitoring automatically; **Start** remains available for event-only testing.
 
-Game routes are retained for the current game date so an extension reload does
-not erase the setup. Routes from prior dates are ignored because live-game URLs
-are temporary by nature. The player tab is revalidated whenever the panel opens.
+Game routes are kept for 36 hours so an extension reload, or a late game that
+runs past midnight, does not erase the setup. Older routes are dropped because
+live-game URLs are temporary by nature. The player tab is revalidated whenever the panel opens.
 
 If your players are not currently playing, enable **Show every MLB game**.
 Live cards then offer **Track batter** and **Track pitcher** buttons.
@@ -86,10 +111,12 @@ Live cards then offer **Track batter** and **Track pitcher** buttons.
 - Roster order breaks ties between players with the same live status before
   late/close-game leverage is considered.
 - Late, close games receive a small priority bonus after roster rank.
-- On-deck switching is enabled by default in version 0.2 so navigation begins
-  before the hitter’s plate appearance.
+- On-deck switching is enabled by default so navigation begins before the
+  hitter’s plate appearance.
 - The configured minimum dwell time prevents equal-priority events from
   thrashing the player tab.
+- After the event on the current game ends, the tab stays for the **Stay
+  after a play ends** time before moving on, to cover the stream delay.
 
 The panel polls compact MLB live-feed responses every four seconds while
 monitoring is active. Stale feed snapshots are ignored rather than triggering
@@ -98,7 +125,8 @@ panel is reopened, monitoring restarts automatically.
 
 ## Current limitations
 
-- A saved game address must be captured manually once per game.
+- ESPN game addresses must be captured manually once per game. The automatic
+  MLB.TV address format has not yet been confirmed on a live game.
 - The official player may require another click if the browser or streaming site
   blocks autoplay after navigation.
 - Navigation introduces buffering; on-deck switching is intended to absorb most

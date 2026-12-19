@@ -210,6 +210,28 @@
             <option value="20">20 sec</option>
           </select>
         </label>
+
+        <label class="setting-row setting-select-row">
+          <span>
+            <strong>Stay after a play ends</strong>
+            <small>The video runs behind MLB data, so wait before leaving a game to see the result.</small>
+          </span>
+          <select id="lingerSeconds">
+            <option value="0">Off</option>
+            <option value="15">15 sec</option>
+            <option value="30">30 sec</option>
+            <option value="45">45 sec</option>
+            <option value="60">60 sec</option>
+          </select>
+        </label>
+
+        <label class="setting-row">
+          <span>
+            <strong>Automatic MLB.TV game pages</strong>
+            <small>When the player tab is on MLB.TV, open games without a saved page by their game ID.</small>
+          </span>
+          <input id="autoMlbRoutes" class="switch-input" type="checkbox" />
+        </label>
       </section>
 
       <footer>
